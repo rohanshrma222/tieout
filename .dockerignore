@@ -1,0 +1,11 @@
+.git/
+.venv/
+work/
+.cache/
+corpus/pdf/
+docs/
+notes/
+**/__pycache__/
+.pytest_cache/
+.env
+DEFENCE.md

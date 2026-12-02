@@ -1,0 +1,28 @@
+# Corpus PDFs are public documents but are not committed: see corpus/sources.csv
+*.pdf
+
+# Raster / text-layer cache produced by pipeline stage 1
+.cache/
+work/
+
+# Secrets
+.env
+.env.local
+
+# Interview prep, deliberately local only (see plan.md section 6)
+DEFENCE.md
+
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+*.egg-info/
+build/
+dist/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
