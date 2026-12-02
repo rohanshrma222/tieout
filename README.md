@@ -3,9 +3,11 @@
 Extracts KPI tables from Indian annual reports and ties every figure back to a page and
 a line. A number does not reach the output unless it can be located in the source.
 
-> **Status: stage A of F complete.** Foundations, corpus and schema are done. There are
-> no accuracy numbers yet, because nothing has been extracted yet. When there are, they
-> go here, in the first three lines, including the ones that look bad.
+> **Status: stages A–B of F complete.** Stage 2 locates the consolidated statement
+> pages in all 8 documents exactly — 22 of 22 pages, no misses, no spurious pages,
+> without a model. There are no *accuracy* numbers yet, because no figure has been
+> extracted yet. When there are, they go here, in the first three lines, including the
+> ones that look bad.
 
 | Metric | Value |
 |---|---|
@@ -15,6 +17,8 @@ a line. A number does not reach the output unless it can be located in the sourc
 | Hallucination rate | not measured yet (stage E) |
 | Coverage | not measured yet (stage E) |
 | Unit-error rate | not measured yet (stage E) |
+| *Statement-page recall (stage 2)* | *22/22 = 100%* |
+| *Statement-page precision (stage 2)* | *22/22 = 100%* |
 
 ## What it does
 
@@ -41,10 +45,17 @@ PDF
  └─6─ emit        JSON + CSV + cost and latency record
 ```
 
-Stage 2 is deliberately not a model. A 300-page annual report is roughly 150k tokens of
-noise, and sending all of it is slow, expensive, and *less* accurate — the real
-statements get confused with the ten-year summary and the standalone section. Scoring
-pages on cue phrases is free, deterministic, and unit-testable.
+Stage 2 is deliberately not a model. The eight documents are 3,523 pages; stage 2 finds
+the 22 that matter — 0.6% — in about 40 ms each, with no tokens and no network. Cost is
+the least interesting reason. The real one is that the failure mode here is not "cannot
+find a page" but "confidently finds the wrong page": the standalone statement, or a note
+that re-presents the P&L. Infosys note 2.27, *"Function-wise classification of
+Consolidated Statement of Profit and Loss"*, repeats the heading, the line items and the
+identical revenue figure — and a model is *more* likely to fall for it, not less. A
+lexical scorer is also deterministic, so a change in accuracy later can be attributed to
+the stage that caused it.
+
+Run `python -m tieout locate --explain <pdf>` to see why every page scored what it did.
 
 Stage 4 is the one that matters. A VLM will confidently return `15,367.00` for a cell
 that reads `15,867.00`. Stage 4 searches the cited page's text layer for the printed

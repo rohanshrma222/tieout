@@ -714,3 +714,10 @@ Items raised at a stage gate that outlived the stage. Added as they come up; see
   `tests/test_no_secrets.py` scans the files `git ls-files` would commit and fails on
   credential patterns; verified by planting a fake key. Still pattern matching, so it
   would miss a novel key format.
+- **[stage B] A subsidiary's own consolidated statements inside the parent's filing
+  would carry a legitimate heading and real figures, and nothing in stage 2's scoring
+  prefers the parent.** No document in the corpus does this, so the failure is predicted
+  rather than observed. Find such a filing before writing a heuristic for it.
+- **[stage B] The rupee sign does not survive text extraction in 7 of 8 filings** — it
+  comes out as `C`, `I`, `v`, `` ` `` or `H` depending on the font. Stage 5 must detect
+  units from the scale word (`crore`, `lakh`, `million`), never from the symbol.
