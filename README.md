@@ -3,12 +3,14 @@
 Extracts KPI tables from Indian annual reports and ties every figure back to a page and
 a line. A number does not reach the output unless it can be located in the source.
 
-> **Status: stages A–B of F complete; stage C built but its gate is not passed.**
+> **Status: stages A–B of F complete; stages C and D built, C's gate blocked.**
 > Stage 2 locates the consolidated statement pages in all 8 documents exactly — 22 of
-> 22 pages, no misses, no spurious pages, without a model. Stage 3 is written, tested
-> and runs end to end offline, but **no model call has been made**: this environment
-> has no API credential, so stage C's exit gate is unmet and the token and latency
-> numbers below are estimates, not measurements. See `notes/stage-c.md`.
+> 22 pages, no misses, no spurious pages, without a model. Stages 3 to 6 now run end to
+> end over the whole corpus, and the emitted JSON contains **zero unverified figures and
+> zero figures without a bounding box**. But **no model call has been made** — this
+> environment has no API credential — so the figures that went through verification
+> were produced by an offline stub, the cost numbers below are estimates, and stage C's
+> exit gate is still unmet. See `notes/stage-c.md` and `notes/stage-d.md`.
 >
 > There are no *accuracy* numbers yet, because no figure has been extracted by a model
 > yet. When there are, they go here, in the first three lines, including the ones that
@@ -25,6 +27,8 @@ a line. A number does not reach the output unless it can be located in the sourc
 | *Statement-page recall (stage 2)* | *22/22 = 100%* |
 | *Statement-page precision (stage 2)* | *22/22 = 100%* |
 | *Cost per document (stage 3)* | *~$0.10 — estimated, never billed* |
+| *Unverified figures in the output (stage 4)* | *0 of 66, all 8 documents* |
+| *Printed figures the matcher finds (stage 4)* | *1,455 of 1,455 on the located pages* |
 
 ## What it does
 
@@ -75,7 +79,23 @@ ingest, locate, rasterise — and print what it would cost without sending anyth
 
 Stage 4 is the one that matters. A VLM will confidently return `15,367.00` for a cell
 that reads `15,867.00`. Stage 4 searches the cited page's text layer for the printed
-figure and either confirms it, corrects the citation, or drops the figure and logs it.
+figure and either confirms it, corrects the citation to another page of the same
+statement, or drops the figure and records why. Nothing reaches the output unverified:
+the schema permits a low-confidence unverified fact and the pipeline never emits one.
+
+Stage 4 also decides which year's column a figure sits in, by geometry rather than by
+asking — the box has an x position, the page's year headings have x positions, and the
+nearest one wins. The same figure appears twice on every statement page, so "is this
+string on the page" is not enough by itself. All 22 located pages name their own
+columns, written six different ways across the eight filings.
+
+Stage 5 resolves units from the page's own header text rather than from the model's
+report of it, because a missed scale is a 100× or 10,000,000× error that no later check
+catches — every cross-foot still balances. A figure whose units cannot be established
+anywhere in its statement is dropped rather than guessed at.
+
+Run `python -m tieout extract corpus/pdf/*.pdf --provider stub --out work/stage-d` to
+run stages 3 to 6 over the corpus with no key and no network.
 
 ## Corpus
 
@@ -115,6 +135,10 @@ uv run python -m tieout schema             # the JSON Schema of the output contr
 uv run python -m tieout read corpus/pdf/*.pdf --dry-run        # costs nothing
 uv run python -m tieout read corpus/pdf/*.pdf --provider stub  # no key, no network
 uv run python -m tieout read corpus/pdf/*.pdf --out work/stage-c   # needs a key
+
+# stages 3-6: read, verify, normalise, emit
+uv run python -m tieout extract corpus/pdf/*.pdf --provider stub --out work/stage-d
+uv run python -m tieout extract corpus/pdf/*.pdf --out work/run    # needs a key
 
 uv run pytest
 ```

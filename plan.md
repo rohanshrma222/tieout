@@ -737,3 +737,27 @@ Items raised at a stage gate that outlived the stage. Added as they come up; see
   resize**, so every page image is scaled down before the model sees it and the extra
   pixels buy nothing. ~135 DPI would hit the limit exactly. Test it in stage E, scored
   against ground truth, rather than assuming either way.
+- **[stage D] A scale word can hide inside an ordinary word.** `Place: Bengaluru`
+  matches `lac`, so Narayana Hrudayalaya's balance sheet appeared to declare both
+  million and lakh. Units patterns are anchored on word boundaries, and
+  `units_on_page` reports a page that declares two scales instead of silently taking
+  the first — which is the only reason the bug was visible at all.
+- **[stage D] A column heading written `2023-24` names the year it *ends* in.** CESC and
+  L&T head their columns that way, so `2023-24` is the FY2024 column. Reading it as 2023
+  swaps every figure in the document for its comparative and produces a self-consistent,
+  entirely wrong answer. Anything in stage E or F that re-reads a heading must use
+  `verify.year_of`.
+- **[stage D] Four-digit figures appear inside the header band.** L&T's balance sheet
+  prints `1952.33` and `1965.44` above the first data row; a loose four-digit search
+  reads them as column years. Year tokens must match a whole token, and the two columns
+  of a comparative statement must be consecutive years.
+- **[stage D] `value_normalised` as a float is already inexact.** 5 of the 66 facts in
+  the stage-D run do not round-trip against `Decimal` — `36,379.52` crore becomes
+  `363795199999.99994`. The error is ~1e-16 relative, far inside stage E's 0.5%
+  tolerance, so the schema was left alone; it matters the first time someone sums a
+  column or compares two runs for equality.
+- **[stage D] A sign-dropping transcription can still verify, once in 118.** `1,234` is
+  refused against a printed `(1,234)` on 117 of the corpus's 118 parenthesised figures —
+  on the one exception the bare number also appears elsewhere on the page, so the match
+  lands on a different cell. The defence is not in the matcher: it is that the citation
+  names a row and a box a reader can check.

@@ -3,9 +3,11 @@
     python -m tieout ingest <pdf>...     pipeline stage 1
     python -m tieout locate <pdf>...     pipeline stage 2
     python -m tieout read <pdf>...       pipeline stage 3
+    python -m tieout extract <pdf>...    pipeline stages 3-6 (read, verify,
+                                         normalise, emit)
     python -m tieout schema              print the JSON Schema of the contract
 
-Later stages (verify, normalise, emit, eval) are added as they are built.
+Later stages (eval) are added as they are built.
 Keeping the subcommand list honest - rather than stubbing the whole surface at
 stage A - means `--help` always describes what actually works.
 """
@@ -199,6 +201,103 @@ def _cmd_read(args: argparse.Namespace) -> int:
     return 1 if failures else 0
 
 
+def _cmd_extract(args: argparse.Namespace) -> int:
+    """Pipeline stages 3-6. One document at a time, failures reported and
+    skipped, so a corpus run says something about every document."""
+    from .cost import CostLedger
+    from .emit import write_csv, write_extraction, write_run_summary
+    from .extract import extract_document
+    from .ocr import available_engine
+    from .providers import build
+    from .schema import Confidence
+
+    out_dir = Path(args.out) if args.out else None
+
+    ocr = None
+    if args.ocr:
+        ocr = available_engine()
+        if ocr is None:
+            print(
+                "--ocr asked for, but no Tesseract was found. A page with no "
+                "text layer will have its figures dropped, not OCR'd.",
+                file=sys.stderr,
+            )
+
+    provider = build(args.provider, model=args.model, effort=args.effort)
+    ledger = CostLedger()
+    extractions = []
+    rows = []
+    failures = 0
+    unverified = 0
+
+    for raw in args.pdf:
+        path = Path(raw)
+        try:
+            outcome = extract_document(
+                path,
+                provider=provider,
+                ledger=ledger,
+                batch=args.batch,
+                work=args.work,
+                max_pages=args.max_pages,
+                pages_from=args.pages,
+                ocr=ocr,
+            )
+        except Exception as exc:
+            print(f"FAILED  {path.name}: {exc}", file=sys.stderr)
+            failures += 1
+            continue
+
+        summary = outcome.summary()
+        rows.append(summary)
+        extractions.append(outcome.extraction)
+
+        facts = outcome.extraction.facts
+        bad = [f for f in facts if not f.verified or f.citation.bbox is None]
+        unverified += len(bad)
+        high = sum(1 for f in facts if f.confidence is Confidence.HIGH)
+
+        print(
+            f"{summary['doc_id']:<16} {len(facts):>2}/13 emitted, "
+            f"{high:>2} high confidence, {summary['dropped']:>2} dropped  "
+            f"[{summary['units']}, {summary['basis']}]"
+        )
+        if summary["corrected"]:
+            print(f"                 {summary['corrected']} citation(s) corrected to another page")
+        if summary["column_disagreements"]:
+            print(
+                f"                 {summary['column_disagreements']} figure(s) "
+                "the page puts in a different year column than the model claimed"
+            )
+        for dropped in outcome.extraction.dropped:
+            print(
+                f"                 dropped {dropped.field.value} "
+                f"= {dropped.value_as_printed!r} p{dropped.page} "
+                f"({dropped.reason})"
+            )
+        if bad:
+            print(
+                f"                 {len(bad)} EMITTED BUT UNVERIFIED - "
+                "this must never happen; stage D's gate is this number being 0",
+                file=sys.stderr,
+            )
+
+        if out_dir is not None:
+            print(f"                 -> {write_extraction(outcome.extraction, out_dir)}")
+
+    if out_dir is not None and extractions:
+        print(f"\ncsv     -> {write_csv(extractions, out_dir / 'facts.csv')}")
+        print(f"summary -> {write_run_summary(rows, out_dir / 'run.json')}")
+        print(f"cost    -> {ledger.write(out_dir / 'cost.json')}")
+
+    total = sum(len(e.facts) for e in extractions)
+    print(
+        f"\n{len(extractions)} document(s), {total} fact(s) emitted, "
+        f"{unverified} unverified, ${ledger.total_usd:.4f}"
+    )
+    return 1 if (failures or unverified) else 0
+
+
 def _cmd_schema(args: argparse.Namespace) -> int:
     print(json.dumps(Extraction.model_json_schema(), indent=2))
     return 0
@@ -298,6 +397,39 @@ def main(argv: list[str] | None = None) -> int:
     )
     p_read.add_argument("--work", default=None, help="work/cache directory")
     p_read.set_defaults(func=_cmd_read)
+
+    p_extract = sub.add_parser(
+        "extract",
+        help="pipeline stages 3-6: read, verify, normalise and emit",
+    )
+    p_extract.add_argument("pdf", nargs="+", help="path(s) to a PDF")
+    p_extract.add_argument(
+        "--provider",
+        default="claude",
+        choices=sorted(_PROVIDER_NAMES),
+        help="which provider reads the pages (default claude)",
+    )
+    p_extract.add_argument("--model", default=None, help="model id")
+    p_extract.add_argument(
+        "--effort", default=None, choices=["low", "medium", "high", "xhigh", "max"]
+    )
+    p_extract.add_argument(
+        "--batch", default="statement", choices=["statement", "page"]
+    )
+    p_extract.add_argument(
+        "--pages", default="locate", choices=["locate", "labelled"]
+    )
+    p_extract.add_argument("--max-pages", type=int, default=2)
+    p_extract.add_argument(
+        "--ocr",
+        action="store_true",
+        help="OCR a page with no text layer before verifying against it",
+    )
+    p_extract.add_argument(
+        "--out", default=None, help="directory for <doc_id>.json, facts.csv, cost.json"
+    )
+    p_extract.add_argument("--work", default=None, help="work/cache directory")
+    p_extract.set_defaults(func=_cmd_extract)
 
     p_schema = sub.add_parser("schema", help="print the JSON Schema of Extraction")
     p_schema.set_defaults(func=_cmd_schema)

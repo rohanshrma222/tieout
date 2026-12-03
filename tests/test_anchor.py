@@ -215,3 +215,57 @@ def test_a_note_reference_is_not_mistaken_for_a_figure(tmp_path):
 
     assert anchor(page, "11958.50", row_label="Cash and cash equivalents")
     assert anchor(page, "14 11958.50", row_label="Cash and cash equivalents") is None
+
+
+# --------------------------------------------------------------------------
+# Sign notation and currency marks (added in stage D)
+# --------------------------------------------------------------------------
+
+NEGATIVE_ONLY = _page(
+    [
+        (
+            100.0,
+            [
+                ("Exceptional", 40.0, 120.0),
+                ("items", 122.0, 160.0),
+                ("(1,234.56)", 395.0, 470.0),
+            ],
+        )
+    ]
+)
+
+
+def test_a_minus_sign_matches_a_printed_parenthesis():
+    """A statement prints a negative as (1,234.56); a reader may transcribe
+    it as -1,234.56. Same figure, different notation, so it must match — 118
+    of the 1,455 figures on the corpus's located pages are parenthesised, and
+    refusing this dropped every one of them from a provider that wrote
+    minus signs."""
+    found = anchor(NEGATIVE_ONLY, "-1,234.56", row_label="Exceptional items")
+    assert found is not None
+    assert found.method == "despaced"
+    assert found.snippet == "Exceptional items (1,234.56)"
+
+
+def test_dropping_the_sign_still_fails():
+    """The notation is normalised; the sign is not. 1,234.56 is a different
+    figure from (1,234.56) — one is income and the other is a cost — so this
+    must stay a miss."""
+    assert anchor(NEGATIVE_ONLY, "1,234.56", row_label="Exceptional items") is None
+
+
+def test_a_rupee_sign_in_the_transcription_does_not_defeat_a_match():
+    found = anchor(STATEMENT, "₹15,367.00", row_label="Revenue from operations")
+    assert found is not None
+    # The box is the figure's own words, so it does not grow to cover a
+    # character the page never printed.
+    x0, _y0, x1, _y1 = found.bbox.as_tuple()
+    assert x0 == pytest.approx(400.0 / 600.0)
+    assert x1 == pytest.approx(470.0 / 600.0)
+
+
+def test_a_fabricated_figure_is_still_refused_after_all_that_tolerance():
+    # Every loosening above is one more way a wrong number could slip
+    # through, so the negative case is re-asserted alongside them.
+    assert anchor(STATEMENT, "-99,999.00", row_label="Revenue from operations") is None
+    assert anchor(NEGATIVE_ONLY, "(1,234.57)", row_label="Exceptional items") is None
