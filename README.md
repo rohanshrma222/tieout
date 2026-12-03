@@ -3,11 +3,16 @@
 Extracts KPI tables from Indian annual reports and ties every figure back to a page and
 a line. A number does not reach the output unless it can be located in the source.
 
-> **Status: stages A–B of F complete.** Stage 2 locates the consolidated statement
-> pages in all 8 documents exactly — 22 of 22 pages, no misses, no spurious pages,
-> without a model. There are no *accuracy* numbers yet, because no figure has been
-> extracted yet. When there are, they go here, in the first three lines, including the
-> ones that look bad.
+> **Status: stages A–B of F complete; stage C built but its gate is not passed.**
+> Stage 2 locates the consolidated statement pages in all 8 documents exactly — 22 of
+> 22 pages, no misses, no spurious pages, without a model. Stage 3 is written, tested
+> and runs end to end offline, but **no model call has been made**: this environment
+> has no API credential, so stage C's exit gate is unmet and the token and latency
+> numbers below are estimates, not measurements. See `notes/stage-c.md`.
+>
+> There are no *accuracy* numbers yet, because no figure has been extracted by a model
+> yet. When there are, they go here, in the first three lines, including the ones that
+> look bad.
 
 | Metric | Value |
 |---|---|
@@ -19,6 +24,7 @@ a line. A number does not reach the output unless it can be located in the sourc
 | Unit-error rate | not measured yet (stage E) |
 | *Statement-page recall (stage 2)* | *22/22 = 100%* |
 | *Statement-page precision (stage 2)* | *22/22 = 100%* |
+| *Cost per document (stage 3)* | *~$0.10 — estimated, never billed* |
 
 ## What it does
 
@@ -39,7 +45,7 @@ the contract, and getting it wrong counts as a failure even when the digits are 
 PDF
  ├─1─ ingest      page count, text layer with word coordinates, sha256, 200 DPI rasters
  ├─2─ locate      find the consolidated P&L and balance sheet pages — lexically, not with an LLM
- ├─3─ read        VLM on those page images → figures + the string as printed
+ ├─3─ read        VLM on those page images → figures + the string as printed + a bbox
  ├─4─ verify      does each figure literally appear on the cited page? → flag, correct, or drop
  ├─5─ normalise   units, current-vs-prior-year column, sign conventions
  └─6─ emit        JSON + CSV + cost and latency record
@@ -56,6 +62,16 @@ lexical scorer is also deterministic, so a change in accuracy later can be attri
 the stage that caused it.
 
 Run `python -m tieout locate --explain <pdf>` to see why every page scored what it did.
+
+Stage 3 never asks the model where a figure is. A VLM returns bounding boxes as fluently
+as it returns text, and unlike the text they cannot be checked against anything — a
+wrong box looks exactly like a right one until someone opens the page. So the model is
+asked only for the characters it read, and `anchor.py` finds that string among the
+page's own word coordinates. Deriving the box this way yields something better than
+coordinates: a string that cannot be found is a figure that is not on the page.
+
+Run `python -m tieout read --dry-run corpus/pdf/*.pdf` to plan the whole corpus run —
+ingest, locate, rasterise — and print what it would cost without sending anything.
 
 Stage 4 is the one that matters. A VLM will confidently return `15,367.00` for a cell
 that reads `15,867.00`. Stage 4 searches the cited page's text layer for the printed
@@ -93,7 +109,12 @@ uv run python scripts/fetch.py             # download + verify the 8 PDFs (~92 M
 uv run python scripts/fetch.py --verify-only
 
 uv run python -m tieout ingest corpus/pdf/infy_fy24.pdf --page 273
+uv run python -m tieout locate corpus/pdf/infy_fy24.pdf --explain
 uv run python -m tieout schema             # the JSON Schema of the output contract
+
+uv run python -m tieout read corpus/pdf/*.pdf --dry-run        # costs nothing
+uv run python -m tieout read corpus/pdf/*.pdf --provider stub  # no key, no network
+uv run python -m tieout read corpus/pdf/*.pdf --out work/stage-c   # needs a key
 
 uv run pytest
 ```

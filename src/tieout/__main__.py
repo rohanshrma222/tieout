@@ -2,11 +2,12 @@
 
     python -m tieout ingest <pdf>...     pipeline stage 1
     python -m tieout locate <pdf>...     pipeline stage 2
+    python -m tieout read <pdf>...       pipeline stage 3
     python -m tieout schema              print the JSON Schema of the contract
 
-Later stages (locate, read, run, eval) are added as they are built. Keeping the
-subcommand list honest - rather than stubbing the whole surface at stage A -
-means `--help` always describes what actually works.
+Later stages (verify, normalise, emit, eval) are added as they are built.
+Keeping the subcommand list honest - rather than stubbing the whole surface at
+stage A - means `--help` always describes what actually works.
 """
 
 from __future__ import annotations
@@ -19,6 +20,7 @@ from pathlib import Path
 
 from .ingest import RASTER_DPI, ingest
 from .locate import locate
+from .providers import PROVIDERS as _PROVIDER_NAMES
 from .schema import Extraction, Statement
 
 
@@ -76,6 +78,127 @@ def _cmd_locate(args: argparse.Namespace) -> int:
     return 1 if failures else 0
 
 
+def _cmd_read(args: argparse.Namespace) -> int:
+    from .cost import CostLedger
+    from .providers import build
+    from .read import plan_document, read_document
+
+    out_dir = Path(args.out) if args.out else None
+    if out_dir is not None:
+        out_dir.mkdir(parents=True, exist_ok=True)
+
+    # --dry-run deliberately builds the whole plan - ingest, locate, raster -
+    # and then sends nothing, so the number of calls and pages a run would
+    # cost is knowable before any of it is spent.
+    if args.dry_run:
+        total_calls = total_pages = 0
+        for raw in args.pdf:
+            plan = plan_document(
+                raw,
+                batch=args.batch,
+                work=args.work,
+                max_pages=args.max_pages,
+                pages_from=args.pages,
+            )
+            total_calls += plan.calls
+            total_pages += plan.pages
+            missing = (
+                "  MISSING " + ",".join(s.value for s in plan.missing)
+                if plan.missing
+                else ""
+            )
+            print(
+                f"{plan.doc_id:<14} {plan.calls} call(s), "
+                f"{plan.pages} page(s){missing}"
+            )
+            for request in plan.requests:
+                print(f"               {request.label} pages {list(request.page_numbers)}")
+        print(f"\ntotal {total_calls} call(s) over {total_pages} page(s), nothing sent")
+        return 0
+
+    if args.provider == "claude":
+        from .providers.claude import ClaudeProvider
+
+        if not ClaudeProvider.credentials_present():
+            print(
+                "No ANTHROPIC_API_KEY or ANTHROPIC_AUTH_TOKEN in the environment.\n"
+                "A logged-in profile also works, so this is a warning, not a stop: "
+                "if the call fails with an authentication error, that is why.",
+                file=sys.stderr,
+            )
+
+    provider = build(
+        args.provider,
+        model=args.model,
+        effort=args.effort,
+    )
+    ledger = CostLedger()
+    failures = 0
+
+    for raw in args.pdf:
+        path = Path(raw)
+        try:
+            reading = read_document(
+                path,
+                provider=provider,
+                ledger=ledger,
+                batch=args.batch,
+                work=args.work,
+                max_pages=args.max_pages,
+                pages_from=args.pages,
+            )
+        except Exception as exc:
+            print(f"FAILED  {path.name}: {exc}", file=sys.stderr)
+            failures += 1
+            continue
+
+        anchored = reading.anchored_count
+        total = len(reading.facts)
+        print(
+            f"{reading.doc_id:<14} {total:>2}/{13} field(s) read, "
+            f"{anchored:>2} anchored to a bbox"
+        )
+        for statement in reading.statements:
+            mark = "ERR " if statement.error else "    "
+            print(
+                f"  {mark}{statement.statement.value:<17} pages "
+                f"{statement.pages} -> {len(statement.facts)} fact(s)"
+            )
+            if statement.error:
+                print(f"       error: {statement.error}")
+            if args.verbose and statement.note:
+                print(f"       note: {statement.note}")
+        if total and anchored < total:
+            failures += 1
+            print(
+                f"       {total - anchored} fact(s) could not be found in the "
+                f"text layer; stage 4 will drop them"
+            )
+
+        if out_dir is not None:
+            target = out_dir / f"{reading.doc_id}.read.json"
+            target.write_text(
+                reading.model_dump_json(indent=2), encoding="utf-8"
+            )
+            print(f"       -> {target}")
+
+    summary = ledger.summary()
+    print(
+        f"\n{summary['calls']} call(s), {summary['pages']} page(s), "
+        f"{summary['total_tokens']} token(s), ${summary['total_usd']:.4f} "
+        f"(prices as of {summary['prices_as_of']})"
+    )
+    if summary["median_latency_ms"] is not None:
+        print(
+            f"latency median {summary['median_latency_ms']:.0f} ms, "
+            f"p90 {summary['p90_latency_ms']:.0f} ms"
+        )
+    if out_dir is not None:
+        print(f"cost record -> {ledger.write(out_dir / 'cost.json')}")
+
+    return 1 if failures else 0
+
+
 def _cmd_schema(args: argparse.Namespace) -> int:
     print(json.dumps(Extraction.model_json_schema(), indent=2))
     return 0
@@ -127,6 +250,54 @@ def main(argv: list[str] | None = None) -> int:
     )
     p_locate.add_argument("--work", default=None, help="work/cache directory")
     p_locate.set_defaults(func=_cmd_locate)
+
+    p_read = sub.add_parser(
+        "read", help="pipeline stage 3: read figures off the located pages"
+    )
+    p_read.add_argument("pdf", nargs="+", help="path(s) to a PDF")
+    p_read.add_argument(
+        "--provider",
+        default="claude",
+        choices=sorted(_PROVIDER_NAMES),
+        help="which provider reads the pages (default claude)",
+    )
+    p_read.add_argument(
+        "--model",
+        default=None,
+        help="model id; defaults to the provider's own default",
+    )
+    p_read.add_argument(
+        "--effort",
+        default=None,
+        choices=["low", "medium", "high", "xhigh", "max"],
+        help="reasoning effort, where the provider supports it",
+    )
+    p_read.add_argument(
+        "--batch",
+        default="statement",
+        choices=["statement", "page"],
+        help="one call per statement (default) or per page. Per page cannot "
+        "see a units header printed on the first page of a two-page statement.",
+    )
+    p_read.add_argument(
+        "--pages",
+        default="locate",
+        choices=["locate", "labelled"],
+        help="take pages from stage 2 (default) or from corpus/sources.csv",
+    )
+    p_read.add_argument(
+        "--max-pages", type=int, default=2, help="pages per statement (default 2)"
+    )
+    p_read.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="plan the run and print what it would cost; send nothing",
+    )
+    p_read.add_argument(
+        "--out", default=None, help="directory for <doc_id>.read.json and cost.json"
+    )
+    p_read.add_argument("--work", default=None, help="work/cache directory")
+    p_read.set_defaults(func=_cmd_read)
 
     p_schema = sub.add_parser("schema", help="print the JSON Schema of Extraction")
     p_schema.set_defaults(func=_cmd_schema)

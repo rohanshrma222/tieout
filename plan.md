@@ -721,3 +721,19 @@ Items raised at a stage gate that outlived the stage. Added as they come up; see
 - **[stage B] The rupee sign does not survive text extraction in 7 of 8 filings** — it
   comes out as `C`, `I`, `v`, `` ` `` or `H` depending on the font. Stage 5 must detect
   units from the scale word (`crore`, `lakh`, `million`), never from the symbol.
+- **[stage C] Digit grouping is not consistent within a single document — nor within a
+  single column.** Infosys page 273 prints `153,670` (western grouping) three rows above
+  `1,58,381` (Indian lakh grouping) in the same column of the same table. Stage 5 must
+  parse both conventions per figure; detecting one convention per document would be
+  wrong on the control document.
+- **[stage C] A note-reference column sits between the row label and the figures in
+  several filings.** L&T prints `Cash and cash equivalents  14  11958.50  16926.69`.
+  Any rule that walks rightwards from the label hits the note number first, and joining
+  it to the figure yields a value a hundred times too large that still anchors, because
+  those characters are genuinely consecutive on the page. `anchor.py` now refuses to
+  join words separated by more than half a line height; the same trap applies to
+  anything in stage 5 that re-parses a row.
+- **[stage C] Rasters are rendered at 200 DPI, above the API's 1,568 px long-edge
+  resize**, so every page image is scaled down before the model sees it and the extra
+  pixels buy nothing. ~135 DPI would hit the limit exactly. Test it in stage E, scored
+  against ground truth, rather than assuming either way.
