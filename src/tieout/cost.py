@@ -76,9 +76,16 @@ class CallCost:
     pages: int = 0
     #: Set when the call failed; the cost is still real and still recorded.
     error: str | None = None
+    #: True when the answer came from a previous run's cached reading. The
+    #: call is still recorded - it is a unit of work the run performed - but
+    #: it is billed at zero, because this run did not pay for it. The run that
+    #: did is the one whose COST.md should carry the tokens.
+    cached: bool = False
 
     @property
     def usd(self) -> float:
+        if self.cached:
+            return 0.0
         try:
             price = PRICES[self.model]
         except KeyError as exc:  # pragma: no cover - guarded by tests
@@ -137,6 +144,21 @@ class CostLedger:
     def failures(self) -> list[CallCost]:
         return [call for call in self.calls if call.error is not None]
 
+    @property
+    def cached(self) -> list[CallCost]:
+        return [call for call in self.calls if call.cached]
+
+    @property
+    def billed(self) -> list[CallCost]:
+        """Calls this run actually paid for.
+
+        The denominator for any per-document cost figure. A run served mostly
+        from cache is cheap for reasons that say nothing about what the
+        pipeline costs, and dividing by every call would report that as an
+        improvement.
+        """
+        return [call for call in self.calls if not call.cached]
+
     def for_document(self, doc_id: str) -> list[CallCost]:
         prefix = f"{doc_id}:"
         return [
@@ -151,9 +173,12 @@ class CostLedger:
     def summary(self) -> dict:
         """The run's cost record, as emitted alongside the extraction."""
         pages = sum(call.pages for call in self.calls)
+        billed_pages = sum(call.pages for call in self.billed)
         return {
             "prices_as_of": self.prices_as_of,
             "calls": len(self.calls),
+            "cached": len(self.cached),
+            "billed": len(self.billed),
             "failures": len(self.failures),
             "pages": pages,
             "input_tokens": sum(c.input_tokens for c in self.calls),
@@ -162,7 +187,13 @@ class CostLedger:
             "cache_write_tokens": sum(c.cache_write_tokens for c in self.calls),
             "total_tokens": self.total_tokens,
             "total_usd": round(self.total_usd, 6),
-            "usd_per_page": round(self.total_usd / pages, 6) if pages else None,
+            "billed_pages": billed_pages,
+            # Over the pages this run paid for, not every page it handled. A
+            # run served from cache handles the same pages for nothing, and
+            # dividing by those would report free as cheap.
+            "usd_per_page": (
+                round(self.total_usd / billed_pages, 6) if billed_pages else None
+            ),
             "median_latency_ms": _median([c.latency_ms for c in self.calls]),
             "p90_latency_ms": _percentile([c.latency_ms for c in self.calls], 0.90),
         }

@@ -136,6 +136,7 @@ def _cmd_read(args: argparse.Namespace) -> int:
         model=args.model,
         effort=args.effort,
     )
+    cache = _read_cache(args)
     ledger = CostLedger()
     failures = 0
 
@@ -150,6 +151,7 @@ def _cmd_read(args: argparse.Namespace) -> int:
                 work=args.work,
                 max_pages=args.max_pages,
                 pages_from=args.pages,
+                cache=cache,
             )
         except Exception as exc:
             print(f"FAILED  {path.name}: {exc}", file=sys.stderr)
@@ -203,6 +205,24 @@ def _cmd_read(args: argparse.Namespace) -> int:
     return 1 if failures else 0
 
 
+def _read_cache(args: argparse.Namespace):
+    """Build the stage-3 cache, or None when the user turned it off.
+
+    On by default. Stage 3 is the only stage that costs money, and the common
+    failure - a corpus run dying on document six - should not re-bill the five
+    that worked.
+    """
+    if getattr(args, "no_cache", False):
+        return None
+    from .cache import ReadCache
+    from .ingest import work_dir
+
+    return ReadCache(
+        root=work_dir(getattr(args, "work", None)),
+        refresh=getattr(args, "refresh", False),
+    )
+
+
 def _cmd_extract(args: argparse.Namespace) -> int:
     """Pipeline stages 3-6. One document at a time, failures reported and
     skipped, so a corpus run says something about every document."""
@@ -226,6 +246,7 @@ def _cmd_extract(args: argparse.Namespace) -> int:
             )
 
     provider = build(args.provider, model=args.model, effort=args.effort)
+    cache = _read_cache(args)
     ledger = CostLedger()
     extractions = []
     rows = []
@@ -238,6 +259,7 @@ def _cmd_extract(args: argparse.Namespace) -> int:
             outcome = extract_document(
                 path,
                 provider=provider,
+                cache=cache,
                 ledger=ledger,
                 batch=args.batch,
                 work=args.work,
@@ -490,6 +512,22 @@ def main(argv: list[str] | None = None) -> int:
     p_view.add_argument("--host", default="127.0.0.1")
     p_view.add_argument("--port", type=int, default=8000)
     p_view.set_defaults(func=_cmd_view)
+
+    for _p in (p_read, p_extract):
+        _p.add_argument(
+            "--no-cache",
+            action="store_true",
+            help="call the model for every page, even one already read. Stage "
+            "3 is the only stage that costs money, so the cache is on by "
+            "default and a rerun after a failure does not re-bill what "
+            "already worked",
+        )
+        _p.add_argument(
+            "--refresh",
+            action="store_true",
+            help="ignore cached readings but store the new ones, so re-reading "
+            "the corpus once does not mean re-reading it twice",
+        )
 
     p_schema = sub.add_parser("schema", help="print the JSON Schema of Extraction")
     p_schema.set_defaults(func=_cmd_schema)

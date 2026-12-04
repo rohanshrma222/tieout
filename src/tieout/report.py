@@ -496,6 +496,40 @@ def _miss_lines(scored: Scored) -> list[str]:
 FREE_MODELS = frozenset({"stub", ""})
 
 
+def _cached_cost(summary: dict, *, documents: int, pages: int) -> str:
+    """What COST.md says when every call was served from a previous run.
+
+    The same trap as the stub, reached a different way: real work happened,
+    this run paid nothing for it, and dividing by the document count would
+    report a cache hit as an improvement in what extraction costs.
+    """
+    return "\n".join(
+        [
+            "# Cost",
+            "",
+            f"**Every one of this run's {summary.get('calls', 0)} call(s) was "
+            "served from a previous run's cached reading, so this run was "
+            "billed nothing.** There is no cost-per-document figure here: the "
+            "work was real and was paid for earlier, and dividing zero by "
+            f"{documents} document(s) would report a cache hit as though "
+            "extraction had got cheaper.",
+            "",
+            "Re-run with `--refresh` to re-read the corpus and measure it, or "
+            "look in `work/<sha256>/readings/` where each entry keeps the cost "
+            "of the call that produced it under `original_cost`.",
+            "",
+            "| | |",
+            "|---|---|",
+            f"| Calls | {summary.get('calls', 0)} |",
+            f"| Served from cache | {summary.get('cached', 0)} |",
+            f"| Billed | {summary.get('billed', 0)} |",
+            f"| Documents | {documents} |",
+            f"| Pages | {pages} |",
+            "",
+        ]
+    )
+
+
 def _stub_cost(
     summary: dict,
     *,
@@ -583,6 +617,15 @@ def render_cost(
     if models and all(m in FREE_MODELS for m in models):
         return _stub_cost(s, models=models, documents=documents, pages=pages)
 
+    cached = int(s.get("cached") or 0)
+    # Not `s.get("billed") or calls`: a fully-cached run has billed == 0,
+    # which is falsy, and the fallback would quietly restore the per-document
+    # division this branch exists to prevent.
+    stated_billed = s.get("billed")
+    billed = calls if stated_billed is None else int(stated_billed)
+    if calls and not billed:
+        return _cached_cost(s, documents=documents, pages=pages)
+
     lines = [
         "# Cost",
         "",
@@ -590,6 +633,17 @@ def render_cost(
         f"(${per_doc:.4f}) across {documents} document(s), "
         f"{pages} page(s) and {calls} model call(s).",
         "",
+        *(
+            [
+                f"{cached} of those {calls} call(s) were served from a "
+                f"previous run's cache and cost this run nothing, so the "
+                f"figure above is lower than a cold run on the same corpus. "
+                f"Re-run with `--refresh` for a number you can quote.",
+                "",
+            ]
+            if cached
+            else []
+        ),
         f"Priced from the table in `src/tieout/cost.py`, taken from published "
         f"pricing on {cost.get('summary', {}).get('prices_as_of', 'unknown')}. "
         f"Converted at Rs {inr_per_usd:g} to the dollar, a rate typed in by "
@@ -600,6 +654,8 @@ def render_cost(
         "| | |",
         "|---|---|",
         f"| Model calls | {calls} |",
+        f"| Served from cache | {cached} |",
+        f"| Billed | {billed} |",
         f"| Failed calls | {s.get('failures', 0)} |",
         f"| Pages sent | {pages} |",
         f"| Input tokens | {s.get('input_tokens', 0):,} |",

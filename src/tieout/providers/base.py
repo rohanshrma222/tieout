@@ -124,6 +124,15 @@ class Provider(abc.ABC):
     def describe(self) -> dict:
         return {"provider": self.name, "model": self.model}
 
+    def fingerprint(self) -> dict:
+        """Everything about this provider that changes the answer.
+
+        The reading cache keys on it, so anything omitted here is something a
+        rerun will silently serve a stale answer for. Subclasses override to
+        add their own knobs - the base pair is the floor, not the whole of it.
+        """
+        return {"provider": self.name, "model": self.model}
+
 
 def fields_for(statement: Statement) -> tuple[Field13, ...]:
     """The canonical fields belonging to a statement, in declaration order."""

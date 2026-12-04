@@ -17,6 +17,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from . import corpus
+from .cache import ReadCache
 from .cost import CostLedger
 from .emit import build_extraction
 from .ingest import RASTER_DPI
@@ -75,6 +76,7 @@ def extract_document(
     max_pages: int = 2,
     pages_from: str = "locate",
     ocr: OcrEngine | None = None,
+    cache: ReadCache | None = None,
 ) -> ExtractOutcome:
     pdf_path = Path(pdf_path)
     source = corpus.find(str(pdf_path))
@@ -87,6 +89,7 @@ def extract_document(
         work=work,
         dpi=dpi,
         max_pages=max_pages,
+        cache=cache,
         pages_from=pages_from,
     )
 

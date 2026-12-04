@@ -95,6 +95,15 @@ anywhere in its statement is dropped rather than guessed at.
 Run `python -m tieout extract corpus/pdf/*.pdf --provider stub --out work/stage-d` to
 run stages 3 to 6 over the corpus with no key and no network.
 
+Stage 3 is the only stage that costs money, so its answers are cached, keyed on the
+document's sha256, the pages, the fields, the model, the effort and a digest of the
+system prompt. A run that dies on document six does not re-bill the five that worked,
+and a change to stages 4 to 6 can be tested without paying to ask the model a question
+it has already answered. Edit the prompt and every key changes. `--refresh` re-reads;
+`--no-cache` never looks. A cache hit is still recorded as a call, billed at zero, and
+`COST.md` refuses to divide a cached run into a cost per document — a cache hit is not
+extraction getting cheaper.
+
 ## What a citation looks like
 
 Every emitted figure can be shown where it is printed. `python -m tieout view --run

@@ -36,6 +36,7 @@ from .anchor import AnchorMethod, anchor, lines as page_lines
 from .cost import CostLedger
 from .ingest import RASTER_DPI, Document, ingest
 from .locate import LocateResult, locate
+from .cache import ReadCache
 from .providers import PageInput, Provider, ReadRequest, ReadResult, fields_for
 from .schema import Citation, Field13, RawFact, Statement
 
@@ -213,8 +214,14 @@ def read_document(
     dpi: int = RASTER_DPI,
     max_pages: int = MAX_PAGES_PER_STATEMENT,
     pages_from: str = "locate",
+    cache: "ReadCache | None" = None,
 ) -> DocumentReading:
-    """Run stage 3 over one document."""
+    """Run stage 3 over one document.
+
+    ``cache`` makes a rerun free for pages whose answer has not changed. Pass
+    None to call the provider every time - which is what the tests do, so that
+    a cached answer can never be mistaken for a working one.
+    """
     ledger = ledger if ledger is not None else CostLedger()
     plan = plan_document(
         pdf_path,
@@ -246,7 +253,13 @@ def read_document(
 
     by_statement: dict[Statement, StatementReading] = {}
     for request in plan.requests:
-        result = provider.read(request)
+        result = None
+        if cache is not None:
+            result = cache.get(request, provider, document.sha256)
+        if result is None:
+            result = provider.read(request)
+            if cache is not None:
+                cache.put(request, provider, document.sha256, result)
         if result.cost is not None:
             ledger.record(result.cost)
 

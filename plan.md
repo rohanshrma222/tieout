@@ -803,3 +803,17 @@ Items raised at a stage gate that outlived the stage. Added as they come up; see
   installed `anthropic`. That check is now a test, so a parameter rename is found on a
   `pytest` run rather than on a billed request — which matters here because the first
   real call will also be the first time that code path has ever executed.
+- **[stage C] The only stage that costs money was the only one with no memory.** Rasters
+  were cached by sha256 from stage A; model readings were not, so a corpus run that died
+  on document six re-billed documents one to five, and testing a change to stage 4, 5 or
+  6 meant paying to re-ask a question whose answer could not have changed. The cache
+  keys on the document digest, the pages, the fields and the provider's own fingerprint
+  — for Claude that includes the effort level and a hash of the system prompt, because
+  editing the prompt is the easiest way to change every answer in a run without changing
+  anything else the cache would notice. Failed calls are never cached: overload and
+  truncation are properties of the moment, not of the question.
+- **[stage C] A cached run must not look cheaper than the work cost.** The second trap of
+  the same shape as the stub's `Rs 0.00`: real work, paid for earlier, and dividing this
+  run's zero by eight documents reports a cache hit as an efficiency gain. The ledger
+  counts `billed` and `cached` separately, `usd_per_page` divides by billed pages only,
+  and `COST.md` refuses the per-document figure outright when every call was a hit.

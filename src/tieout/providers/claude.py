@@ -14,6 +14,7 @@ string that fails three stages later.
 from __future__ import annotations
 
 import base64
+import hashlib
 import os
 import time
 from dataclasses import replace
@@ -159,6 +160,24 @@ class ClaudeProvider(Provider):
             os.environ.get("ANTHROPIC_API_KEY")
             or os.environ.get("ANTHROPIC_AUTH_TOKEN")
         )
+
+    def fingerprint(self) -> dict:
+        """Adds the effort level and a digest of the system prompt.
+
+        The prompt is in this file, so editing it is the easiest way to change
+        every answer in a run without changing anything the cache would
+        otherwise notice. Hashing it means an edit invalidates the cache
+        automatically rather than needing someone to remember.
+        """
+        return {
+            "provider": self.name,
+            "model": self.model,
+            "effort": self.effort,
+            "system_prompt": hashlib.sha256(
+                SYSTEM_PROMPT.encode("utf-8")
+            ).hexdigest()[:16],
+            "cache_system_prompt": self.cache_system_prompt,
+        }
 
     # -- reading ----------------------------------------------------------
 
