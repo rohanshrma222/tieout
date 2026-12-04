@@ -3,7 +3,7 @@
 Extracts KPI tables from Indian annual reports and ties every figure back to a page and
 a line. A number does not reach the output unless it can be located in the source.
 
-> **Status: stages A–B of F complete; C, D and E's harness built; C's and E's gates blocked.**
+> **Status: stages A–B of F complete; C, D, E's harness and F's viewer built; C's and E's gates blocked.**
 > Stage 2 locates the consolidated statement pages in all 8 documents exactly — 22 of
 > 22 pages, no misses, no spurious pages, without a model. Stages 3 to 6 now run end to
 > end over the whole corpus, and the emitted JSON contains **zero unverified figures and
@@ -107,6 +107,36 @@ anywhere in its statement is dropped rather than guessed at.
 Run `python -m tieout extract corpus/pdf/*.pdf --provider stub --out work/stage-d` to
 run stages 3 to 6 over the corpus with no key and no network.
 
+## What a citation looks like
+
+Every emitted figure can be shown where it is printed. `python -m tieout view --run
+work/stage-d` serves one view per figure; these are the same renders written to files.
+
+![Infosys FY24, revenue from operations](docs/citation-clean.png)
+
+The control document. The box is on the 2024 column — resolved by geometry, not by
+asking — and the row label is in frame because the crop keeps full page width. Note
+`153,670` and `1,58,381` three rows apart in the same column: western and Indian
+grouping in one statement, which is why the matcher discards separators rather than
+detecting a convention.
+
+![Veto FY24, borrowings](docs/failure-prior-year-column.png)
+
+A failure. The figure is on the page, in the right row, in **last year's column** —
+borrowings fell, so the prior-year number is the longer digit run and the stub picked
+it. Anchoring cannot catch this, because the characters really are there. The geometry
+can, and the output labels it `prior_year` at medium confidence rather than dropping it,
+so stage E scores it as a named miss instead of an invisible coverage loss.
+
+![HDFC Bank FY24, profit for the year](docs/failure-adjacent-row.png)
+
+The worse failure, and the one that argues for this whole stage. Under the Banking
+Regulation Act the figure read is *"Net Profit for the year before minorities'
+interest"*; the Schedule III analogue is the row below it, *"attributable to the
+group"* — 65,446.50 against 64,062.04. Both verify. Both would be boxed exactly where
+the output claims. **Nothing upstream of a hand-made label can tell them apart**, and
+this one was found by looking at a rendered citation rather than by reading JSON.
+
 ## Corpus
 
 Eight real filings, chosen for diversity of *failure* rather than ease. The PDFs are
@@ -157,6 +187,11 @@ uv run python evals/make_template.py --doc infy_fy24 --doc veto_fy24 \
 uv run python evals/label_pages.py --doc infy_fy24 --doc veto_fy24
                                             # the statement pages at 300 DPI, to read
 uv run python evals/run.py --run work/stage-d   # -> evals/report.md, FAILURES.md, COST.md
+
+# stage F: see the figures on their pages
+uv sync --extra viewer
+uv run python -m tieout view --run work/stage-d     # http://127.0.0.1:8000
+uv run python scripts/screenshots.py                # regenerate the images above
 
 uv run pytest
 ```

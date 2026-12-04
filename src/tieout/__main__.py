@@ -5,9 +5,11 @@
     python -m tieout read <pdf>...       pipeline stage 3
     python -m tieout extract <pdf>...    pipeline stages 3-6 (read, verify,
                                          normalise, emit)
+    python -m tieout view                stage F: the figures on their pages
     python -m tieout schema              print the JSON Schema of the contract
 
-Later stages (eval) are added as they are built.
+Scoring lives in `evals/run.py` rather than here, because it reads a run's
+output and hand-made labels and never touches a PDF.
 Keeping the subcommand list honest - rather than stubbing the whole surface at
 stage A - means `--help` always describes what actually works.
 """
@@ -303,6 +305,52 @@ def _cmd_schema(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_view(args: argparse.Namespace) -> int:
+    """Stage F: serve the emitted figures with their boxes drawn.
+
+    The imports are inside the function because fastapi and uvicorn are an
+    optional extra. Someone running the pipeline should not need a web server
+    installed, and an ImportError at the top of this module would make that
+    the case for every command.
+    """
+    try:
+        import uvicorn
+
+        from .viewer.app import create_app, load_run
+    except ImportError:
+        print(
+            "the viewer needs its extra: uv sync --extra viewer",
+            file=sys.stderr,
+        )
+        return 2
+
+    run_dir = Path(args.run)
+    try:
+        run = load_run(run_dir)
+    except FileNotFoundError as exc:
+        print(exc, file=sys.stderr)
+        return 2
+    if not run.extractions:
+        print(f"no extractions in {run_dir}", file=sys.stderr)
+        return 2
+
+    facts = sum(len(e.facts) for e in run.extractions.values())
+    print(f"{len(run.extractions)} document(s), {facts} figure(s)")
+    if run.is_stub:
+        # Said here as well as in the browser, because whoever takes the
+        # screenshot is the person most likely to forget which run it was.
+        print(
+            "  these figures came from the offline stub; the boxes are real, "
+            "the figures were not read by a model"
+        )
+    print(f"  http://{args.host}:{args.port}")
+
+    uvicorn.run(
+        create_app(run_dir), host=args.host, port=args.port, log_level="warning"
+    )
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="tieout", description=__doc__)
     parser.add_argument(
@@ -430,6 +478,18 @@ def main(argv: list[str] | None = None) -> int:
     )
     p_extract.add_argument("--work", default=None, help="work/cache directory")
     p_extract.set_defaults(func=_cmd_extract)
+
+    p_view = sub.add_parser(
+        "view", help="stage F: browse the emitted figures on their pages"
+    )
+    p_view.add_argument(
+        "--run",
+        default=str(Path("work") / "run"),
+        help="directory of emitted extractions (default: work/run)",
+    )
+    p_view.add_argument("--host", default="127.0.0.1")
+    p_view.add_argument("--port", type=int, default=8000)
+    p_view.set_defaults(func=_cmd_view)
 
     p_schema = sub.add_parser("schema", help="print the JSON Schema of Extraction")
     p_schema.set_defaults(func=_cmd_schema)

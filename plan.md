@@ -779,3 +779,12 @@ Items raised at a stage gate that outlived the stage. Added as they come up; see
   against itself and makes citation accuracy a tautology that still prints a number.
   `evals/make_template.py` therefore fills `doc_id` and `field` and nothing else; both
   are a cartesian product, neither is a judgement.
+- **[stage F] Both stage-4 checks pass a figure read from the wrong *row*.** HDFC Bank
+  prints "Consolidated Net Profit for the year before minorities' interest" directly
+  above "…attributable to the group". The first was read as `profit_for_the_year`; it
+  anchors, because it is printed there, and its column resolves to current year,
+  because it is in that column. The box is drawn exactly where the output claims and
+  the figure is still the wrong one. Nothing upstream of a hand-made label can tell
+  these apart, which is the sharpest argument for stage E existing at all — and it was
+  found by *looking at* a rendered citation rather than by reading JSON, which is the
+  argument for stage F existing.
