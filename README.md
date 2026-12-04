@@ -21,8 +21,10 @@ a line. A number does not reach the output unless it can be located in the sourc
 > `evals/ground_truth.csv` has to be typed by hand from the PDFs. Nothing in this repo
 > can fill it. `evals/make_template.py` emits an empty grid and that is all it can emit:
 > pre-filling even the page number would score the locator against itself and quietly
-> void the citation metric. Run `uv run python evals/run.py` and it reports which gate
-> it fails and why.
+> void the citation metric. `evals/label_pages.py` renders the statement pages at 300
+> DPI so the labelling is reading rather than scrolling, and prints no figures, units or
+> column headings for the same reason. Run `uv run python evals/run.py` and it reports
+> which gate it fails and why.
 
 | Metric | Value |
 |---|---|
@@ -148,8 +150,12 @@ uv run python -m tieout read corpus/pdf/*.pdf --out work/stage-c   # needs a key
 uv run python -m tieout extract corpus/pdf/*.pdf --provider stub --out work/stage-d
 uv run python -m tieout extract corpus/pdf/*.pdf --out work/run    # needs a key
 
-# stage E: score a run against hand-made labels
-uv run python evals/make_template.py        # writes an empty labelling grid
+# stage E: label by hand, then score
+uv run python evals/make_template.py        # an empty labelling grid, 104 rows
+uv run python evals/make_template.py --doc infy_fy24 --doc veto_fy24 \
+    --statement profit_and_loss             # or cut it to the 20 that matter
+uv run python evals/label_pages.py --doc infy_fy24 --doc veto_fy24
+                                            # the statement pages at 300 DPI, to read
 uv run python evals/run.py --run work/stage-d   # -> evals/report.md, FAILURES.md, COST.md
 
 uv run pytest
