@@ -226,7 +226,14 @@ def _failure_summary(report: EvalReport) -> list[str]:
 
 def _label_integrity(report: EvalReport) -> list[str]:
     lines = ["## Label integrity", ""]
-    if report.label_gaps:
+    if report.label_gaps is None:
+        lines.append(
+            "The labelling sheet was not checked for blank rows, so this "
+            "report cannot say whether the labels above are all of them. "
+            "Scoring a half-filled sheet and scoring a finished one produce "
+            "the same percentages over different denominators."
+        )
+    elif report.label_gaps:
         lines.append(
             f"{report.label_gaps} row(s) of the labelling sheet are still "
             f"blank. Unlabelled fields are not scored, so the denominators "
@@ -486,7 +493,7 @@ def _miss_lines(scored: Scored) -> list[str]:
 #: Providers that spend nothing. A run made entirely of these has a real
 #: ledger and no cost, and printing "Rs 0.00 per document" from it would be
 #: the single most misleading number this project could ship.
-_FREE_MODELS = frozenset({"stub", ""})
+FREE_MODELS = frozenset({"stub", ""})
 
 
 def _stub_cost(
@@ -573,7 +580,7 @@ def render_cost(
     per_doc = usd / documents if documents else 0.0
     models = sorted({c.get("model", "") for c in cost.get("calls", [])})
 
-    if models and all(m in _FREE_MODELS for m in models):
+    if models and all(m in FREE_MODELS for m in models):
         return _stub_cost(s, models=models, documents=documents, pages=pages)
 
     lines = [
@@ -625,6 +632,7 @@ def render_cost(
 
 __all__ = [
     "CATEGORY_NOTES",
+    "FREE_MODELS",
     "render_cost",
     "render_failures",
     "render_report",

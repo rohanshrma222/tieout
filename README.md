@@ -3,28 +3,16 @@
 Extracts KPI tables from Indian annual reports and ties every figure back to a page and
 a line. A number does not reach the output unless it can be located in the source.
 
-> **Status: stages A–B of F complete; C, D, E's harness and F's viewer built; C's and E's gates blocked.**
-> Stage 2 locates the consolidated statement pages in all 8 documents exactly — 22 of
-> 22 pages, no misses, no spurious pages, without a model. Stages 3 to 6 now run end to
-> end over the whole corpus, and the emitted JSON contains **zero unverified figures and
-> zero figures without a bounding box**. But **no model call has been made** — this
-> environment has no API credential — so the figures that went through verification
-> were produced by an offline stub, the cost numbers below are estimates, and stage C's
-> exit gate is still unmet. See `notes/stage-c.md` and `notes/stage-d.md`.
+> **Status: the pipeline runs end to end; the accuracy numbers are not measured yet.**
+> All six stages work over all eight filings, and the emitted JSON contains **zero
+> unverified figures and zero figures without a bounding box**. But no model call has
+> ever been made — this machine has no API credential — so those figures came from an
+> offline stub, and an accuracy number would be meaningless.
 >
-> There are no *accuracy* numbers yet, because no figure has been extracted by a model
-> yet. When there are, they go here, in the first three lines, including the ones that
-> look bad.
->
-> The scoring harness is built and tested — six metrics with confidence intervals, every
-> miss categorised, no "misc" bucket — and it is blocked on the other half of stage E:
-> `evals/ground_truth.csv` has to be typed by hand from the PDFs. Nothing in this repo
-> can fill it. `evals/make_template.py` emits an empty grid and that is all it can emit:
-> pre-filling even the page number would score the locator against itself and quietly
-> void the citation metric. `evals/label_pages.py` renders the statement pages at 300
-> DPI so the labelling is reading rather than scrolling, and prints no figures, units or
-> column headings for the same reason. Run `uv run python evals/run.py` and it reports
-> which gate it fails and why.
+> Two things are blocked and both need a person, not more code: a credential, and
+> `evals/ground_truth.csv`, which has to be typed by hand from the PDFs. The scoring
+> harness is built and tested and will print the numbers the day labels exist —
+> including the ones that look bad. See `notes/` for what each stage cost.
 
 | Metric | Value |
 |---|---|
@@ -181,6 +169,11 @@ uv run python -m tieout extract corpus/pdf/*.pdf --provider stub --out work/stag
 uv run python -m tieout extract corpus/pdf/*.pdf --out work/run    # needs a key
 
 # stage E: label by hand, then score
+# Nothing here can fill ground_truth.csv. make_template emits an empty grid and that is
+# all it can emit - pre-filling even the page number would score the locator against
+# itself and void the citation metric while still printing a number. label_pages shows
+# you the pages at 300 DPI and prints no figures, units or column headings, for the
+# same reason.
 uv run python evals/make_template.py        # an empty labelling grid, 104 rows
 uv run python evals/make_template.py --doc infy_fy24 --doc veto_fy24 \
     --statement profit_and_loss             # or cut it to the 20 that matter

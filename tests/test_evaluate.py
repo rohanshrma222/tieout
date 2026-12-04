@@ -235,8 +235,9 @@ def test_a_half_filled_sheet_loads_and_the_gaps_are_counted(tmp_path):
     assert blank_rows(path) == 2
 
 
-def test_blank_rows_of_a_missing_sheet_is_zero(tmp_path):
-    assert blank_rows(tmp_path / "nope.csv") == 0
+def test_blank_rows_of_a_missing_sheet_is_unknown_not_zero(tmp_path):
+    """"No rows are blank" is a claim about a file that does not exist."""
+    assert blank_rows(tmp_path / "nope.csv") is None
 
 
 @pytest.mark.parametrize(
@@ -864,3 +865,18 @@ def test_a_real_model_in_the_ledger_is_priced_normally():
     text = render_cost(cost, documents=1, inr_per_usd=88.0)
     assert "| Per document |" in text
     assert "Rs 42.24 per document" in text
+
+
+def test_a_report_that_never_saw_the_sheet_does_not_claim_it_is_full():
+    """Not checked and none found are different statements. Defaulting to
+    'every row filled' would have the report assert something nobody looked
+    at - the same class of mistake as a zero-filled COST.md."""
+    report = evaluate([make_label()], {"infy_fy24": make_extraction(make_fact())})
+    assert report.label_gaps is None
+    assert "was not checked for blank rows" in render_report(report)
+
+    report.label_gaps = 0
+    assert "Every row of the labelling sheet is filled" in render_report(report)
+
+    report.label_gaps = 7
+    assert "7 row(s) of the labelling sheet are still blank" in render_report(report)

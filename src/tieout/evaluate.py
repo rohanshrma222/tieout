@@ -159,16 +159,20 @@ def load_labels(path: Path | str) -> list[Label]:
     return found
 
 
-def blank_rows(path: Path | str) -> int:
+def blank_rows(path: Path | str) -> int | None:
     """How many rows of the labelling sheet have no figure typed yet.
 
     Reported rather than inferred from the label count, because "40 of 50
     labelled" and "40 labels" are different claims and only the first one is
     honest about a half-finished sheet.
+
+    ``None`` when there is no sheet at all. Returning 0 there would say "no
+    rows are blank" about a file that does not exist, which is the same
+    mistake as a cost report dividing a stub's zero by eight documents.
     """
     path = Path(path)
     if not path.exists():
-        return 0
+        return None
     with path.open(newline="", encoding="utf-8-sig") as fh:
         return sum(
             1
@@ -622,7 +626,10 @@ class EvalReport:
     per_document: dict[str, Metrics] = dc_field(default_factory=dict)
     documents: list[str] = dc_field(default_factory=list)
     unlabelled_documents: list[str] = dc_field(default_factory=list)
-    label_gaps: int = 0
+    #: Blank rows in the labelling sheet. ``None`` means nobody looked, which
+    #: is a different statement from "none" and has to render differently -
+    #: otherwise a report that never saw the sheet still claims it is full.
+    label_gaps: int | None = None
     cost: dict | None = None
 
     @property

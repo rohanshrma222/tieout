@@ -24,7 +24,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import HTMLResponse, Response
 
 from .. import corpus
-from ..report import _FREE_MODELS
+from ..report import FREE_MODELS
 from ..schema import Confidence, Extraction, Field13
 from .highlight import VIEW_DPI, render
 
@@ -67,7 +67,7 @@ class Run:
     @property
     def is_stub(self) -> bool:
         """Whether no real model call produced any of these figures."""
-        return bool(self.models) and all(m in _FREE_MODELS for m in self.models)
+        return bool(self.models) and all(m in FREE_MODELS for m in self.models)
 
     def pdf_path(self, doc_id: str) -> Path | None:
         source = corpus.find(doc_id)
