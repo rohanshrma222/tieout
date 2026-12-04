@@ -16,6 +16,7 @@ from __future__ import annotations
 import base64
 import os
 import time
+from dataclasses import replace
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -201,7 +202,36 @@ class ClaudeProvider(Provider):
             pages=len(request.pages),
         )
 
-        reading: PageReading = response.parsed_output
+        reading: PageReading | None = response.parsed_output
+        if reading is None:
+            # `parsed_output` is Optional: it is None when no text block
+            # carries a parsed object, which happens when the response stops
+            # at max_tokens, is a refusal, or contains only thinking. Reading
+            # `.facts` off it would raise outside the try above and take the
+            # whole run down on one bad page.
+            #
+            # The cost is kept. Those tokens were spent whatever came back,
+            # and a run that under-reports what it was billed for is the same
+            # class of error as one that invents a figure.
+            stop = getattr(response, "stop_reason", None)
+            return ReadResult(
+                request=request,
+                facts=[],
+                cost=_with_error(
+                    cost, f"no parsed output (stop_reason={stop or 'unknown'})"
+                ),
+                note=(
+                    "the model returned no structured reading for these pages"
+                    + (
+                        ". It stopped at max_tokens, so the answer was cut off "
+                        "rather than withheld - raise MAX_TOKENS or send fewer "
+                        "pages per call"
+                        if stop == "max_tokens"
+                        else ""
+                    )
+                ),
+            )
+
         facts = self._keep_requested(reading.facts, request)
         note = _compose_note(reading, dropped=len(reading.facts) - len(facts))
 
@@ -284,6 +314,17 @@ class ClaudeProvider(Provider):
             seen.add(fact.field)
             kept.append(fact)
         return kept
+
+
+def _with_error(cost: CallCost, message: str) -> CallCost:
+    """The same billed call, marked as having failed.
+
+    ``CallCost`` is frozen, so this replaces rather than mutates. The token
+    counts are carried over deliberately: a call that returned nothing useful
+    still cost what it cost, and ``CostLedger.failures`` is how that shows up
+    in COST.md rather than vanishing.
+    """
+    return replace(cost, error=message)
 
 
 def _task_text(request: ReadRequest) -> str:

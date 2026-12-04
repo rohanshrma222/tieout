@@ -788,3 +788,18 @@ Items raised at a stage gate that outlived the stage. Added as they come up; see
   these apart, which is the sharpest argument for stage E existing at all — and it was
   found by *looking at* a rendered citation rather than by reading JSON, which is the
   argument for stage F existing.
+- **[stage C] `parsed_output` is a property that returns `None`, not a field.** The
+  Claude provider did `reading = response.parsed_output` and then `reading.facts`, which
+  raises `AttributeError` *outside* the provider's try block whenever the response
+  carries no parsed text block — a `max_tokens` stop, a refusal, a thinking-only reply.
+  One bad page would have taken down a whole corpus run, on the first billed request,
+  with 16k max tokens and adaptive thinking making a truncation entirely plausible. Now
+  it returns an errored `ReadResult` that keeps the token counts, because those tokens
+  were spent whatever came back and a run that under-reports its bill is the same class
+  of error as one that invents a figure.
+- **[stage C] The SDK's accepted parameters are checkable without calling it.**
+  `inspect.signature(Messages.parse)` and `OutputConfigParam.__annotations__` say
+  whether `output_config`, `output_format` and `effort="medium"` are real, against the
+  installed `anthropic`. That check is now a test, so a parameter rename is found on a
+  `pytest` run rather than on a billed request — which matters here because the first
+  real call will also be the first time that code path has ever executed.
