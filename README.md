@@ -3,7 +3,7 @@
 Extracts KPI tables from Indian annual reports and ties every figure back to a page and
 a line. A number does not reach the output unless it can be located in the source.
 
-> **Status: stages A–B of F complete; stages C and D built, C's gate blocked.**
+> **Status: stages A–B of F complete; C, D and E's harness built; C's and E's gates blocked.**
 > Stage 2 locates the consolidated statement pages in all 8 documents exactly — 22 of
 > 22 pages, no misses, no spurious pages, without a model. Stages 3 to 6 now run end to
 > end over the whole corpus, and the emitted JSON contains **zero unverified figures and
@@ -15,6 +15,14 @@ a line. A number does not reach the output unless it can be located in the sourc
 > There are no *accuracy* numbers yet, because no figure has been extracted by a model
 > yet. When there are, they go here, in the first three lines, including the ones that
 > look bad.
+>
+> The scoring harness is built and tested — six metrics with confidence intervals, every
+> miss categorised, no "misc" bucket — and it is blocked on the other half of stage E:
+> `evals/ground_truth.csv` has to be typed by hand from the PDFs. Nothing in this repo
+> can fill it. `evals/make_template.py` emits an empty grid and that is all it can emit:
+> pre-filling even the page number would score the locator against itself and quietly
+> void the citation metric. Run `uv run python evals/run.py` and it reports which gate
+> it fails and why.
 
 | Metric | Value |
 |---|---|
@@ -140,6 +148,10 @@ uv run python -m tieout read corpus/pdf/*.pdf --out work/stage-c   # needs a key
 uv run python -m tieout extract corpus/pdf/*.pdf --provider stub --out work/stage-d
 uv run python -m tieout extract corpus/pdf/*.pdf --out work/run    # needs a key
 
+# stage E: score a run against hand-made labels
+uv run python evals/make_template.py        # writes an empty labelling grid
+uv run python evals/run.py --run work/stage-d   # -> evals/report.md, FAILURES.md, COST.md
+
 uv run pytest
 ```
 
@@ -159,5 +171,9 @@ It is the most honest description of how this was built. `src/tieout/schema.py` 
 data contract, written before any extraction code existed so that later stages validate
 against it rather than drift.
 
-When they exist, `evals/report.md`, `FAILURES.md` and `COST.md` are the point of the
-repo. The extractor is just what produces them.
+`evals/report.md`, `FAILURES.md` and `COST.md` are the point of the repo — the extractor
+is just what produces them. They exist now and say "not measured yet", which is
+deliberate: a zero-filled report reads as a pipeline that failed, and what is true is
+that the measurement has not been taken. `COST.md` says the same thing about money, for
+the same reason — the run it has seen used the offline stub, and the stub is free, so
+reporting `Rs 0.00 per document` would be the most misleading number here.

@@ -761,3 +761,21 @@ Items raised at a stage gate that outlived the stage. Added as they come up; see
   on the one exception the bare number also appears elsewhere on the page, so the match
   lands on a different cell. The defence is not in the matcher: it is that the citation
   names a row and a box a reader can check.
+- **[stage E] A right figure cited to the wrong page is invisible in an accuracy
+  metric.** The value matches the label, so it scores as a hit and appears in no
+  failure list — while being precisely the failure this project claims not to have,
+  because a reader who turns to the cited page does not find what they were promised.
+  Citation failures are now their own section of `FAILURES.md` and are deliberately
+  *not* folded into the miss count: the number is right, and a headline that means two
+  different kinds of wrong at once means neither.
+- **[stage E] A free provider makes a cost report lie by arithmetic.** The stub spends
+  nothing, so the ledger is real and the total is zero, and the first draft of
+  `COST.md` printed `Rs 0.00 per document` as a measured result. `render_cost` now
+  checks which models the ledger actually names and refuses to divide. The general
+  rule: a denominator of real work and a numerator of zero is not a measurement, and
+  the report has to know the difference.
+- **[stage E] The labelling sheet cannot carry a page number.** The obvious kindness —
+  pre-fill `page` from stage 2 so the labeller only types figures — scores the locator
+  against itself and makes citation accuracy a tautology that still prints a number.
+  `evals/make_template.py` therefore fills `doc_id` and `field` and nothing else; both
+  are a cartesian product, neither is a judgement.
