@@ -22,6 +22,7 @@ from tieout.verify import (
     Outcome,
     VerifiedFact,
     figure_columns,
+    resolve_column,
     verify_fact,
     verify_reading,
     year_columns,
@@ -553,3 +554,45 @@ def test_every_located_page_names_its_own_year_columns(source, tmp_path):
             assert max(years) == expected, f"{source.doc_id} p{number}: {years}"
             # Current year on the left in every Indian filing seen so far.
             assert years[0] == expected, f"{source.doc_id} p{number}: {years}"
+
+
+def test_a_box_outside_every_figure_column_is_not_a_figure_column(pl_page):
+    """The note-reference column. Infosys prints 'Revenue from operations 2.18
+    153,670 146,767', and a model that returns 2.18 produces a figure that is
+    genuinely on the page, in the right row, and verifies exactly - then
+    resolves to current year because 2024's heading is the nearest one.
+
+    Measured on that page: the note sits 84pt from the nearest heading while
+    the two headings are 59.5pt apart. The page's own column spacing is the
+    scale, so there is no tuned constant to go stale on another filing."""
+    columns = year_columns(pl_page)
+    assert len(columns) >= 2
+    spacing = abs(columns[0].centre - columns[1].centre)
+
+    inside, basis = resolve_column(
+        pl_page, columns[0].centre, fiscal_year="FY2024", claimed=Column.CURRENT_YEAR
+    )
+    assert basis is ColumnBasis.YEAR_HEADER
+    assert inside is Column.CURRENT_YEAR
+
+    _, basis = resolve_column(
+        pl_page,
+        columns[0].centre - spacing * 1.5,
+        fiscal_year="FY2024",
+        claimed=Column.CURRENT_YEAR,
+    )
+    assert basis is ColumnBasis.OUTSIDE_COLUMNS
+
+
+def test_a_figure_just_off_centre_is_still_in_its_column(pl_page):
+    """Figures are right-aligned, so a box never sits exactly on the heading's
+    centre. The test must not reject the ordinary case."""
+    columns = year_columns(pl_page)
+    spacing = abs(columns[0].centre - columns[1].centre)
+    _, basis = resolve_column(
+        pl_page,
+        columns[0].centre - spacing * 0.4,
+        fiscal_year="FY2024",
+        claimed=Column.CURRENT_YEAR,
+    )
+    assert basis is ColumnBasis.YEAR_HEADER

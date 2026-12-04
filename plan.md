@@ -817,3 +817,22 @@ Items raised at a stage gate that outlived the stage. Added as they come up; see
   run's zero by eight documents reports a cache hit as an efficiency gain. The ledger
   counts `billed` and `cached` separately, `usd_per_page` divides by billed pages only,
   and `COST.md` refuses the per-document figure outright when every call was a hit.
+- **[stage C] A weak model finds contract bugs a strong one hides.** Running
+  `llama3.1:8b` locally through the same prompt and the same schema surfaced three
+  defects in *shared* code within an hour, none of them in the new provider. (1) Every
+  field of `PageReading` has a default, so pydantic emits a schema with no `required`
+  at all, and under grammar-constrained decoding `{}` is a legal answer — the model
+  returned exactly that, in 16 output tokens, every time. (2) The same field arrived
+  twice, once per year column, and `keep_requested` took whichever came first, so the
+  answer depended on the order the model happened to emit them in. (3) It returned the
+  note reference `2.18` as revenue from operations. A frontier model exploits none of
+  these, which is precisely why none of them had been found.
+- **[stage C] Verification proves a figure is printed, not that it is the right
+  figure.** `2.18` is on the page, in the right row, anchors exactly, and resolved to
+  the current-year column because 2024's heading was the nearest one — a **verifiable
+  wrong answer at high confidence**, the same shape as HDFC's adjacent-row failure.
+  Stage 4 now rejects a box further from every year heading than the headings are from
+  each other: on Infosys p273 the note sits 84pt out while the columns are 59.5pt
+  apart. The page's own spacing is the scale, so there is no constant to go stale.
+  Confidence for that case is `low`, and whether it should be a drop is for stage E to
+  measure rather than for me to guess.

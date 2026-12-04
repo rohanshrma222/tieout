@@ -184,7 +184,7 @@ def test_importing_the_claude_provider_needs_no_credentials(monkeypatch):
 
 
 def test_registry_builds_each_provider_by_name():
-    assert set(PROVIDERS) == {"claude", "stub"}
+    assert set(PROVIDERS) == {"claude", "ollama", "stub"}
     assert build("stub").name == "stub"
     with pytest.raises(KeyError):
         build("gpt-whatever")
@@ -316,9 +316,7 @@ def test_out_of_scope_and_duplicate_facts_are_dropped(toy_pdf, tmp_path):
     """A P&L call that returns a balance-sheet field, or the same field twice,
     is the provider exceeding its request. Stage 4 should not have to police
     that, so the Claude provider filters it."""
-    from tieout.providers.claude import ClaudeProvider, PageReading
-
-    provider = ClaudeProvider(client=object())
+    from tieout.providers.prompt import PageReading, keep_requested
     request = ReadRequest(
         doc_id="toy_fy24",
         statement=Statement.PROFIT_AND_LOSS,
@@ -335,7 +333,7 @@ def test_out_of_scope_and_duplicate_facts_are_dropped(toy_pdf, tmp_path):
     # pages=() means no page number is in scope either, so everything goes -
     # a fact citing a page the request never sent is out of scope by
     # definition.
-    assert provider._keep_requested(reading.facts, request) == []
+    assert keep_requested(reading.facts, request) == []
 
     in_scope = ReadRequest(
         doc_id="toy_fy24",
@@ -343,7 +341,7 @@ def test_out_of_scope_and_duplicate_facts_are_dropped(toy_pdf, tmp_path):
         pages=(_page_stub(3),),
         fields=fields_for(Statement.PROFIT_AND_LOSS),
     )
-    kept = provider._keep_requested(reading.facts, in_scope)
+    kept = keep_requested(reading.facts, in_scope)
     assert [f.field for f in kept] == [Field13.OTHER_INCOME]
     assert kept[0].value_as_printed == "1,234.56"
 

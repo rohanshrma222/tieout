@@ -65,6 +65,9 @@ class ColumnBasis(StrEnum):
     convention and not a fact about the page."""
 
     MODEL_CLAIM = "model_claim"
+    #: The box is not in any figure column - typically the note-reference
+    #: column. The figure is printed and verifies; it is just not a figure.
+    OUTSIDE_COLUMNS = "outside_columns"
     """Neither a year heading nor a figure column could be found. The model's
     claim is passed through, unchecked, and confidence is capped."""
 
@@ -210,6 +213,8 @@ def resolve_column(
     columns = year_columns(page)
     if len(columns) >= 2:
         nearest = min(columns, key=lambda c: abs(c.centre - bbox_centre_x))
+        if _outside_every_column(columns, bbox_centre_x):
+            return claimed, ColumnBasis.OUTSIDE_COLUMNS
         target = _fiscal_year_end(fiscal_year)
         if target is None:
             target = max(c.year for c in columns)
@@ -233,6 +238,36 @@ def resolve_column(
         )
 
     return claimed, ColumnBasis.MODEL_CLAIM
+
+
+def _outside_every_column(
+    columns: tuple["YearColumn", ...], centre_x: float
+) -> bool:
+    """Whether a box sits outside the figure columns entirely.
+
+    Nearest-column-wins answers "which of these" but never "none of these",
+    and a statement row has a column that is neither: the note reference.
+    Infosys prints ``Revenue from operations 2.18 153,670 146,767``, and a
+    model that returns ``2.18`` produces a figure that is genuinely on the
+    page, in the right row, and verifies - then resolves to the current-year
+    column because 2024's heading is the nearest one. Measured on that page:
+    the note sits 84pt from the nearest heading while the two headings are
+    59.5pt apart.
+
+    The page's own column spacing is the scale, so there is no tuned constant
+    here: a box further from every heading than the headings are from each
+    other is not in a figure column. Widths differ per filing and the test
+    travels with them.
+    """
+    spacing = min(
+        abs(a.centre - b.centre)
+        for i, a in enumerate(columns)
+        for b in columns[i + 1 :]
+    )
+    if spacing <= 0:
+        return False
+    nearest = min(abs(c.centre - centre_x) for c in columns)
+    return nearest > spacing
 
 
 def _fiscal_year_end(fiscal_year: str | None) -> int | None:

@@ -20,11 +20,16 @@ import time
 from dataclasses import replace
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field
-
 from ..cost import CallCost
-from ..schema import RawFact, Statement, Units
+from ..schema import RawFact
 from .base import Provider, ReadRequest, ReadResult
+from .prompt import (
+    SYSTEM_PROMPT,
+    PageReading,
+    compose_note,
+    keep_requested,
+    task_text,
+)
 
 DEFAULT_MODEL = "claude-opus-5-5"
 
@@ -38,85 +43,6 @@ DEFAULT_EFFORT = "medium"
 #: adaptive thinking about a dense table.
 MAX_TOKENS = 16_000
 
-
-class PageReading(BaseModel):
-    """The structured output shape. Deliberately just the stage-A contract."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    facts: list[RawFact] = Field(
-        default_factory=list,
-        description="One entry per requested field that is actually printed "
-        "on these pages. Omit any field you cannot see.",
-    )
-    basis_seen: str | None = Field(
-        default=None,
-        description="The basis word printed in the heading, verbatim: "
-        "'Consolidated', 'Standalone', or null if no heading is visible.",
-    )
-    fields_absent: list[str] = Field(
-        default_factory=list,
-        description="Requested field names that are not printed on these "
-        "pages, so a reader can tell a missing row from a missed one.",
-    )
-    note: str | None = Field(
-        default=None,
-        description="Anything about the pages a human should know. Never parsed.",
-    )
-
-
-SYSTEM_PROMPT = """\
-You read figures out of Indian annual-report financial statements. You are one \
-stage of a pipeline that will independently verify everything you return \
-against the document's text layer, and will discard any figure it cannot \
-find. Your job is accurate transcription, not estimation.
-
-Rules, in order of importance:
-
-1. Transcribe, never compute. `value_as_printed` must be the characters \
-printed in the cell, exactly: keep comma grouping, decimals, currency-free \
-digits, and any surrounding parentheses. Do not strip a minus sign, do not \
-expand a scale, do not reformat, do not add or remove decimal places. If the \
-cell reads `(1,234.56)` then that is the value, parentheses included.
-
-2. If a figure is not printed on these pages, omit it. Do not infer a total \
-from its components, do not carry a figure over from another statement, and \
-do not derive one line from another. List the field name in `fields_absent` \
-instead. An omitted field costs this pipeline nothing; an invented one is the \
-single worst thing you can do.
-
-3. `row_label_as_printed` must be the row's label as printed, verbatim. It is \
-how a later stage tells two identical figures apart, so a paraphrase makes a \
-correct figure unusable.
-
-4. `page` must be the page number given in the heading above each page image, \
-not an index you compute.
-
-5. `column`: these statements print the current year beside the prior year. \
-Read the column for the CURRENT reporting year — normally the leftmost figure \
-column, but check the column headings, because some filings reverse them. Set \
-`column` to `current_year`. Only use `prior_year` if the current year's cell \
-is genuinely blank and you are reading the prior year deliberately.
-
-6. `units_as_printed`: take this only from a units header actually visible on \
-the page, such as "(Rs. in crore)", "(₹ in lakhs)" or "(in millions)". Note \
-that the rupee symbol often does not survive text extraction and may appear as \
-a stray letter. If no units header is visible on these pages, leave it null — \
-a later stage resolves units from the document, and a guess here is a silent \
-error of a factor of 100 or 10,000,000.
-
-7. Basis check. These pages are supposed to be the CONSOLIDATED statements of \
-the parent company. If the heading says "Standalone", or the pages are a \
-subsidiary's statements, or a note re-presenting the statement rather than the \
-statement itself, return NO facts and say so in `note`. A wrong-basis page \
-read correctly is worse than a page not read, because every figure on it is \
-plausible and wrong.
-
-8. Earnings per share is printed in rupees per share, not in the statement's \
-scale. Transcribe it as printed anyway — the scale is handled downstream.
-
-Return nothing you did not read off the page.
-"""
 
 
 class ClaudeProvider(Provider):
@@ -251,8 +177,8 @@ class ClaudeProvider(Provider):
                 ),
             )
 
-        facts = self._keep_requested(reading.facts, request)
-        note = _compose_note(reading, dropped=len(reading.facts) - len(facts))
+        facts = keep_requested(reading.facts, request)
+        note = compose_note(reading, dropped=len(reading.facts) - len(facts))
 
         return ReadResult(request=request, facts=facts, cost=cost, note=note)
 
@@ -309,30 +235,8 @@ class ClaudeProvider(Provider):
                     }
                 )
 
-        content.append({"type": "text", "text": _task_text(request)})
+        content.append({"type": "text", "text": task_text(request)})
         return content
-
-    def _keep_requested(
-        self, facts: list[RawFact], request: ReadRequest
-    ) -> list[RawFact]:
-        """Drop anything outside the request.
-
-        Structured output guarantees the shape, not the scope: a model may
-        return a balance-sheet field while reading the P&L, or the same field
-        twice. Both are dropped here rather than left for stage 4, because
-        stage 4's job is verifying figures, not policing the request.
-        """
-        wanted = set(request.fields)
-        seen: set = set()
-        kept: list[RawFact] = []
-        for fact in facts:
-            if fact.field not in wanted or fact.field in seen:
-                continue
-            if fact.page not in request.page_numbers:
-                continue
-            seen.add(fact.field)
-            kept.append(fact)
-        return kept
 
 
 def _with_error(cost: CallCost, message: str) -> CallCost:
@@ -345,56 +249,6 @@ def _with_error(cost: CallCost, message: str) -> CallCost:
     """
     return replace(cost, error=message)
 
-
-def _task_text(request: ReadRequest) -> str:
-    statement = (
-        "statement of profit and loss"
-        if request.statement is Statement.PROFIT_AND_LOSS
-        else "balance sheet"
-    )
-    who = request.company or request.doc_id
-    year = f" for fiscal year {request.fiscal_year}" if request.fiscal_year else ""
-    pages = ", ".join(str(n) for n in request.page_numbers)
-
-    lines = [
-        f"The pages above are the consolidated {statement} of {who}{year} "
-        f"(PDF page{'s' if len(request.page_numbers) > 1 else ''} {pages}).",
-        "",
-        "Transcribe these fields, using exactly these field names:",
-    ]
-    for field in request.fields:
-        lines.append(f"  {field.value}  —  printed as something like \"{field.label}\"")
-
-    if request.units_hint is not None:
-        lines += [
-            "",
-            "A units header elsewhere in this document reads as "
-            f"{request.units_hint.value}. Do NOT use that as your answer: "
-            "report only a units header you can actually see on these pages, "
-            "and leave the field null otherwise.",
-        ]
-
-    lines += [
-        "",
-        "Row labels vary between filings and between Schedule III and banking "
-        "formats; match on meaning, and record the label as printed. If a "
-        "field is genuinely not a row on these pages, omit it and list it in "
-        "fields_absent.",
-    ]
-    return "\n".join(lines)
-
-
-def _compose_note(reading: PageReading, *, dropped: int) -> str | None:
-    parts: list[str] = []
-    if reading.note:
-        parts.append(reading.note)
-    if reading.basis_seen:
-        parts.append(f"basis seen: {reading.basis_seen}")
-    if reading.fields_absent:
-        parts.append("absent: " + ", ".join(sorted(reading.fields_absent)))
-    if dropped:
-        parts.append(f"{dropped} returned fact(s) dropped as out of scope")
-    return " | ".join(parts) if parts else None
 
 
 __all__ = [

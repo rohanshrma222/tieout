@@ -50,6 +50,18 @@ PRICES: dict[str, Price] = {
     "stub": Price(input=0.0, output=0.0, cache_read=0.0),
 }
 
+#: Models that run on this machine. Priced at zero in dollars, which is true,
+#: and deliberately kept out of ``PRICES`` so the unknown-model guard still
+#: fires for a mistyped hosted model. They are free in the sense that nobody
+#: is billed, not in the sense that nothing was spent: a local run costs
+#: electricity and wall-clock time, and the ledger's latency figures are the
+#: honest measure of it.
+LOCAL_PREFIXES = ("ollama:",)
+
+
+def is_local(model: str) -> bool:
+    return model.startswith(LOCAL_PREFIXES)
+
 _PER_MILLION = 1_000_000
 
 
@@ -84,7 +96,7 @@ class CallCost:
 
     @property
     def usd(self) -> float:
-        if self.cached:
+        if self.cached or is_local(self.model):
             return 0.0
         try:
             price = PRICES[self.model]
@@ -143,6 +155,11 @@ class CostLedger:
     @property
     def failures(self) -> list[CallCost]:
         return [call for call in self.calls if call.error is not None]
+
+    @property
+    def models(self) -> list[str]:
+        """Every distinct model this run used, in sorted order."""
+        return sorted({call.model for call in self.calls})
 
     @property
     def cached(self) -> list[CallCost]:

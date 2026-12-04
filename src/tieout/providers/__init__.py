@@ -14,6 +14,7 @@ from .stub import StubProvider
 
 PROVIDERS: dict[str, str] = {
     "claude": "tieout.providers.claude:ClaudeProvider",
+    "ollama": "tieout.providers.ollama:OllamaProvider",
     "stub": "tieout.providers.stub:StubProvider",
 }
 
@@ -31,6 +32,11 @@ def build(name: str, **kwargs) -> Provider:
 
     module = importlib.import_module(module_name)
     cls = getattr(module, class_name)
+
+    if name == "ollama":
+        # Ollama has no effort knob. Dropping it here rather than at every
+        # call site keeps the CLI able to pass the same flags to any provider.
+        kwargs = {k: v for k, v in kwargs.items() if k != "effort"}
 
     if name == "stub":
         # The stub takes no model/effort; drop those rather than making every

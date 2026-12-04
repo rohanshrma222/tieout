@@ -384,9 +384,17 @@ def _confidence(verified: VerifiedFact, units_source: UnitsSource) -> Confidence
     That means: the printed string was found exactly, on the page the model
     cited, under a units header on that same page, in the current-year column,
     and the page itself labelled that column with a year. Anything softer is
-    medium. Nothing emitted is low, because a figure that cannot be found is
-    dropped rather than downgraded — a low-confidence number in a spreadsheet
-    is a number someone will use.
+    medium.
+
+    Low is reserved for one case, and it is not "unsure": the box is not in a
+    figure column at all. Measured on llama3.1:8b reading the Infosys P&L,
+    which returned the note reference ``2.18`` as revenue from operations —
+    printed on the page, in the right row, verifying exactly, and nowhere
+    near either year column. Medium would have understated that; it is not a
+    weak reading of the right cell, it is the wrong cell. Whether it should
+    be dropped outright rather than emitted as low is a question for stage E,
+    which can measure how often low is simply wrong. Dropping it now would be
+    guessing at that answer.
 
     The current-year condition is the one that is easy to leave out. All
     thirteen fields mean the current year, so a figure the page says sits in
@@ -403,6 +411,8 @@ def _confidence(verified: VerifiedFact, units_source: UnitsSource) -> Confidence
         and Flag.OCR_VERIFIED not in verified.flags
     ):
         return Confidence.HIGH
+    if verified.column_basis is ColumnBasis.OUTSIDE_COLUMNS:
+        return Confidence.LOW
     return Confidence.MEDIUM
 
 

@@ -463,3 +463,42 @@ def test_the_corpus_scales_are_read_correctly(doc_id, units, tmp_path):
     # Every located page either prints a header or inherits one; none of them
     # reports a second, conflicting scale.
     assert not any(found.conflicting for found in index.by_page.values())
+
+
+def test_a_note_reference_is_low_confidence_not_medium():
+    """Measured on llama3.1:8b reading the Infosys P&L: it returned the note
+    reference '2.18' as revenue from operations. Printed on the page, right
+    row, verifies exactly, nowhere near either year column.
+
+    Medium would understate it. This is not a weak reading of the right cell;
+    it is the wrong cell. Whether it should be dropped outright is a question
+    for stage E, which can measure how often low is simply wrong."""
+    from tieout.normalise import _confidence
+    from tieout.schema import Citation
+    from tieout.verify import ColumnBasis, Outcome
+
+    base = dict(
+        outcome=Outcome.VERIFIED,
+        anchor_method="exact",
+        flags=[],
+    )
+
+    class _V:
+        def __init__(self, column_basis, column=Column.CURRENT_YEAR):
+            self.outcome = base["outcome"]
+            self.anchor_method = base["anchor_method"]
+            self.flags = []
+            self.column_basis = column_basis
+            self.citation = Citation(page=273, snippet="x", column=column)
+
+    assert (
+        _confidence(_V(ColumnBasis.YEAR_HEADER), UnitsSource.PAGE) is Confidence.HIGH
+    )
+    assert (
+        _confidence(_V(ColumnBasis.OUTSIDE_COLUMNS), UnitsSource.PAGE)
+        is Confidence.LOW
+    )
+    assert (
+        _confidence(_V(ColumnBasis.LEFTMOST_COLUMN), UnitsSource.PAGE)
+        is Confidence.MEDIUM
+    )
